@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>五十音クリック伝言ゲーム（1台パス＆プレイ）</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; }
+    body { margin: 0; padding: 12px; background: #f0f4f8; color: #1e293b; }
+    .container { max-width: 540px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 16px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+    h1 { margin: 0 0 6px; font-size: 1.25rem; text-align: center; }
+    .sub { text-align: center; color: #64748b; font-size: 0.85rem; margin-bottom: 14px; }
+    .box { background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    input[type="text"], select { flex: 1; padding: 10px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 1rem; background: #fff; }
+    button { padding: 10px 14px; border: none; border-radius: 10px; font-size: 0.95rem; font-weight: bold; cursor: pointer; background: #2563eb; color: #fff; }
+    button:active { transform: scale(0.97); }
+    button.secondary { background: #e2e8f0; color: #1e293b; }
+    button.full { width: 100%; padding: 12px; font-size: 1rem; }
+    .word-display { min-height: 48px; background: #fff; border: 2px solid #93c5fd; border-radius: 12px; padding: 8px 12px; font-size: 1.35rem; font-weight: bold; letter-spacing: 0.08em; display: flex; align-items: center; margin-bottom: 10px; }
+    .kana-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
+    .kana-btn { padding: 10px 2px; font-size: 1rem; background: #eff6ff; color: #1e3a8a; border: 1px solid #bfdbfe; border-radius: 8px; }
+    .kana-btn.used { background: #cbd5e1; color: #64748b; border-color: #cbd5e1; cursor: not-allowed; opacity: 0.7; }
+    .history-item { padding: 10px; border-left: 4px solid #2563eb; background: #f8fafc; border-radius: 8px; margin-bottom: 8px; }
+    .badge { display: inline-block; font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; background: #dbeafe; color: #1d4ed8; margin-bottom: 4px; }
+    .msg { color: #dc2626; font-size: 0.85rem; min-height: 18px; margin-bottom: 6px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>五十音クリック伝言ゲーム</h1>
+    <div class="sub">スマホを順番に回して遊ぼう！使った文字はグレーに！</div>
+
+    <!-- 1. 人数設定画面 -->
+    <div id="setupView" class="box">
+      <div style="margin-bottom: 8px; font-weight: bold;">参加人数を選んでスタート：</div>
+      <div class="row">
+        <select id="playerCountSelect">
+          <option value="2">2人（テスト用：お題 → 回答）</option>
+          <option value="3" selected>3人（お題 → ヒント → 回答）</option>
+          <option value="4">4人（お題 → ヒント×2 → 回答）</option>
+          <option value="5">5人（お題 → ヒント×3 → 回答）</option>
+        </select>
+      </div>
+      <button id="startBtn" class="full">ゲーム開始！</button>
+    </div>
+
+    <!-- 2. スマホ渡し待機画面（前の人の文字を見せないクッション） -->
+    <div id="passView" class="box hidden" style="text-align: center; padding: 24px 14px;">
+      <div style="font-size: 1.15rem; font-weight: bold; margin-bottom: 8px;" id="passTitle"></div>
+      <p style="color: #475569; font-size: 0.9rem; margin-bottom: 18px;">
+        次の人にスマホを渡してください。<br>準備ができたら下のボタンを押してください。
+      </p>
+      <button id="readyBtn" class="full">準備OK！入力画面を開く</button>
+    </div>
+
+    <!-- 3. 入力画面 -->
+    <div id="playView" class="hidden">
+      <div class="box">
+        <div style="font-weight: bold;" id="turnTitle"></div>
+        <div id="prevWordBox" style="margin-top: 8px; font-size: 1.05rem; color: #0f172a;"></div>
+        <div id="ruleNote" style="margin-top: 6px; font-size: 0.82rem; color: #475569;"></div>
+      </div>
+
+      <div class="word-display"><span id="draftText"></span></div>
+      <div class="row">
+        <button id="backBtn" class="secondary">1文字消す</button>
+        <button id="clearBtn" class="secondary">全消去</button>
+        <button id="submitBtn">これで決定！</button>
+      </div>
+      <div id="playMsg" class="msg"></div>
+      <div id="kanaGrid" class="kana-grid"></div>
+    </div>
+
+    <!-- 4. 結果発表画面 -->
+    <div id="resultView" class="box hidden">
+      <h2 style="margin-top: 0; font-size: 1.2rem;">結果発表！</h2>
+      <div id="resultSummary" style="font-size: 1.05rem; font-weight: bold; margin-bottom: 12px;"></div>
+      <div id="historyList"></div>
+      <button id="againBtn" class="full" style="margin-top: 10px;">もう一度遊ぶ</button>
+    </div>
+  </div>
+
+  <script>
+    const KANA_LIST = [
+      "あ","い","う","え","お","か","き","く","け","こ",
+      "さ","し","す","せ","そ","た","ち","つ","て","と",
+      "な","に","ぬ","ね","の","は","ひ","ふ","へ","ほ",
+      "ま","み","む","め","も","や","ゆ","よ","ら","り",
+      "る","れ","ろ","わ","を","ん","が","ぎ","ぐ","げ",
+      "ご","ざ","じ","ず","ぜ","ぞ","だ","ぢ","づ","で",
+      "ど","ば","び","ぶ","べ","ぼ","ぱ","ぴ","ぷ","ぺ",
+      "ぽ","ゃ","ゅ","ょ","っ","ー"
+    ];
+
+    let totalPlayers = 3;
+    let currentTurn = 0;
+    let usedKana = new Set();
+    let entries = [];
+    let draft = "";
+
+    const $ = (id) => document.getElementById(id);
+
+    function showOnly(viewId) {
+      ["setupView", "passView", "playView", "resultView"].forEach((id) => {
+        $(id).classList.toggle("hidden", id !== viewId);
+      });
+    }
+
+    $("startBtn").addEventListener("click", () => {
+      totalPlayers = Number($("playerCountSelect").value);
+      currentTurn = 0;
+      usedKana = new Set();
+      entries = [];
+      draft = "";
+      openPlayScreen();
+    });
+
+    $("readyBtn").addEventListener("click", () => {
+      openPlayScreen();
+    });
+
+    function openPlayScreen() {
+      const isFirst = currentTurn === 0;
+      const isLast = currentTurn === totalPlayers - 1;
+      const roleName = isFirst ? "お題作成" : isLast ? "最終回答" : "伝言ヒント";
+
+      $("turnTitle").textContent = `${currentTurn + 1}人目（${roleName}）の番です`;
+
+      if (isFirst) {
+        $("prevWordBox").textContent = "自由にお題を作ってください！";
+      } else {
+        const prev = entries[entries.length - 1];
+        $("prevWordBox").textContent = `直前の言葉：「${prev.word}」`;
+      }
+
+      $("ruleNote").textContent = isLast
+        ? "※最後の回答なので、すべての五十音ボタンが使えます！"
+        : "※灰色の文字は前の人が使ったので押せません。";
+
+      draft = "";
+      $("draftText").textContent = "";
+      $("playMsg").textContent = "";
+      renderKanaGrid(isLast);
+      showOnly("playView");
+    }
+
+    function renderKanaGrid(isLast) {
+      const grid = $("kanaGrid");
+      grid.innerHTML = "";
+      KANA_LIST.forEach((ch) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = ch;
+        btn.className = "kana-btn";
+        const disabled = !isLast && usedKana.has(ch);
+        if (disabled) {
+          btn.classList.add("used");
+          btn.disabled = true;
+        } else {
+          btn.addEventListener("click", () => {
+            draft += ch;
+            $("draftText").textContent = draft;
+            $("playMsg").textContent = "";
+          });
+        }
+        grid.appendChild(btn);
+      });
+    }
+
+    $("backBtn").addEventListener("click", () => {
+      draft = draft.slice(0, -1);
+      $("draftText").textContent = draft;
+    });
+
+    $("clearBtn").addEventListener("click", () => {
+      draft = "";
+      $("draftText").textContent = "";
+    });
+
+    $("submitBtn").addEventListener("click", () => {
+      if (!draft) {
+        $("playMsg").textContent = "1文字以上タップしてください！";
+        return;
+      }
+      const isFirst = currentTurn === 0;
+      const isLast = currentTurn === totalPlayers - 1;
+      const roleName = isFirst ? "お題作成" : isLast ? "最終回答" : "伝言ヒント";
+
+      if (!isLast) {
+        for (const ch of [...draft]) {
+          if (KANA_LIST.includes(ch)) usedKana.add(ch);
+        }
+      }
+
+      entries.push({
+        playerNum: currentTurn + 1,
+        role: roleName,
+        word: draft
+      });
+
+      currentTurn++;
+      if (currentTurn >= totalPlayers) {
+        showResult();
+      } else {
+        $("passTitle").textContent = `次は ${currentTurn + 1}人目 の番です！`;
+        showOnly("passView");
+      }
+    });
+
+    function showResult() {
+      const firstWord = entries[0].word;
+      const lastWord = entries[entries.length - 1].word;
+      const isMatch = firstWord === lastWord;
+
+      $("resultSummary").textContent = isMatch
+        ? `🎉 大成功！「${firstWord}」が最後まで伝わりました！`
+        : `お題「${firstWord}」 → 最後の回答「${lastWord}」`;
+
+      $("historyList").innerHTML = entries.map((e) => `
+        <div class="history-item">
+          <span class="badge">${e.playerNum}人目：${e.role}</span>
+          <div style="font-size: 1.15rem; font-weight: bold;">${e.word}</div>
+        </div>
+      `).join("");
+
+      showOnly("resultView");
+    }
+
+    $("againBtn").addEventListener("click", () => {
+      showOnly("setupView");
+    });
+  </script>
+</body>
+</html>
